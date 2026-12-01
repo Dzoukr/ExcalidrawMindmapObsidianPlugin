@@ -1783,7 +1783,7 @@ export async function newMap(view: ExcalidrawView) {
 }
 
 /** Adds a new map at a free spot in view, its central topic with the text and subtopics given; returns the central topic. */
-function createMap(tx: SceneTx, ea: ExcalidrawAutomate, text?: string, items: OutlineItem[] = [], parsed = new Map<string, string>()): string {
+function createMap(tx: SceneTx, ea: ExcalidrawAutomate, text?: string, items: OutlineItem[] = [], parsed = new Map<string, string>(), note?: string): string {
   const st = tx.api.getAppState();
   const z = st.zoom?.value ?? 1;
   const visible: Box = { x: -st.scrollX, y: -st.scrollY, w: st.width / z, h: st.height / z };
@@ -1796,7 +1796,7 @@ function createMap(tx: SceneTx, ea: ExcalidrawAutomate, text?: string, items: Ou
     colors,
     text,
     shown: text === undefined ? undefined : parsed.get(text),
-    data: { root: "", parent: null, order: 0, ...newMapDefaults() },
+    data: { root: "", parent: null, order: 0, ...newMapDefaults(), ...(note ? { note } : {}) },
     at: { x: c.x - 90, y: c.y - 30 },
     fontFamily: st.currentItemFontFamily,
     roughness: st.currentItemRoughness,
@@ -2248,6 +2248,66 @@ export function followCallouts(view: ExcalidrawView) {
   tx.commit("NEVER");
 }
 
+// ---------- notes ----------
+
+/** A topic with a note, shown: its note, its box in the drawing, and whether it is on the left side, where its mark is on the left. */
+export interface NoteMark {
+  id: string;
+  note: string;
+  box: Box;
+  left: boolean;
+}
+
+// Excalidraw keeps the array of elements while the scene does not change, so the marks are not found again on every scroll.
+const marksCache = new WeakMap<readonly El[], Map<string, NoteMark[]>>();
+
+/**
+ * The shown topics that have a note, in every map of the drawing, and the one whose note is being written even with
+ * none yet. Topics under a collapsed one are not shown.
+ */
+export function noteMarks(view: ExcalidrawView, writing?: string): NoteMark[] {
+  const els = view.excalidrawAPI?.getSceneElements() ?? [];
+  const cache = marksCache.get(els) ?? new Map<string, NoteMark[]>();
+  marksCache.set(els, cache);
+  const cached = cache.get(writing ?? "");
+  if (cached) return cached;
+  const roots = new Set<string>();
+  for (const e of els) {
+    const d = !e.isDeleted ? nodeData(e) : null;
+    if (d && (d.note || e.id === writing)) roots.add(d.root);
+  }
+  const marks: NoteMark[] = [];
+  for (const r of roots) {
+    const map = buildMap(els, r);
+    if (!map) continue;
+    for (const n of map.nodes.values()) {
+      if ((!n.data.note && n.id !== writing) || isHidden(n) || n.el.customData?.[HIDDEN_KEY]) continue;
+      marks.push({ id: n.id, note: n.data.note ?? "", box: boxOf(n.el), left: n.side === "L" });
+    }
+  }
+  cache.set(writing ?? "", marks);
+  return marks;
+}
+
+/** The note of the topic, "" when it has none. */
+export function noteOf(view: ExcalidrawView, nodeId: string): string {
+  return nodeData(view.excalidrawAPI?.getSceneElements().find((e) => e.id === nodeId))?.note ?? "";
+}
+
+/** Sets the note of the topic in one undo step; a blank one removes it. Trailing blank lines are dropped. */
+export function setNote(view: ExcalidrawView, nodeId: string, note: string) {
+  if (!view.excalidrawAPI) return;
+  const tx = new SceneTx(view);
+  const el = tx.get(nodeId);
+  const d = nodeData(el);
+  if (!el || !d) return;
+  const next = note.replace(/\s+$/, "");
+  const { note: old, ...rest } = d;
+  if ((old ?? "") === next) return;
+  tx.patch(nodeId, { customData: { ...el.customData, [KEY]: next.trim() ? { ...rest, note: next } : rest } });
+  tx.commit();
+}
+
 // ---------- highlight ----------
 
 const plainLook = (st: PlainLook): PlainLook => ({ backgroundColor: st.backgroundColor, textColor: st.textColor, strokeWidth: st.strokeWidth });
@@ -2688,11 +2748,12 @@ const ordered = (n: MMNode) =>
   : structureOf(n) === "balanced" ? [...n.children].sort(byOrder)
   : [...n.children.filter((c) => c.side !== "L"), ...n.children.filter((c) => c.side === "L")];
 
-const outlineOf = (n: MMNode): OutlineItem => ({ text: topicText(n), children: ordered(n).map(outlineOf) });
+const outlineOf = (n: MMNode): OutlineItem => ({ text: topicText(n), ...(n.data.note ? { note: n.data.note } : {}), children: ordered(n).map(outlineOf) });
 
 /**
  * The branches of the given topics as a Markdown bullet list, in map order, collapsed subtopics included.
- * A branch inside another one given is part of that one. Summaries, boundaries and callouts are left out.
+ * A branch inside another one given is part of that one. Notes go along as blockquotes; summaries, boundaries and
+ * callouts are left out.
  */
 export function outlineMarkdown(view: ExcalidrawView, nodeIds: string[]): string | null {
   const els = view.excalidrawAPI?.getSceneElements() ?? [];
@@ -2722,7 +2783,7 @@ function addOutline(tx: SceneTx, ea: ExcalidrawAutomate, map: MindMap, node: MMN
   const colors = colorsIn(map);
   const inherited = node.parent ? branchOf(node.covers ? map.nodes.get(node.covers[0])! : node) : null;
   const add = (parent: string, depth: number, branch: Branch, it: OutlineItem, order: number, side?: Side): string => {
-    const data = { root: map.root.id, parent, order, ...(side ? { side } : {}) };
+    const data = { root: map.root.id, parent, order, ...(side ? { side } : {}), ...(it.note ? { note: it.note } : {}) };
     const id = createNode(tx, ea, { depth, branch, colors, text: it.text, shown: parsed.get(it.text), data, at, fontFamily, roughness: node.el.roughness });
     it.children.forEach((c, i) => add(id, depth + 1, branch, c, i));
     return id;
@@ -2762,7 +2823,7 @@ export async function newMapFromOutline(view: ExcalidrawView, md: string): Promi
   if (!items.length) return false;
   const single = items.length === 1;
   const parsed = await parsedTexts(view, outlineTexts(items));
-  const id = run(view, (tx, ea) => createMap(tx, ea, single ? items[0].text : undefined, single ? items[0].children : items, parsed));
+  const id = run(view, (tx, ea) => createMap(tx, ea, single ? items[0].text : undefined, single ? items[0].children : items, parsed, single ? items[0].note : undefined));
 
   if (id) await focusNode(view, id, false);
   return true;

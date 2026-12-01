@@ -18,6 +18,7 @@ Open a drawing and click **New mind map** in the floating panel, or run the comm
 | Ctrl+V | Paste a Markdown outline or text as subtopics of the selected topic |
 | Ctrl+D (Cmd+D on Mac) | Duplicate the selected topics with their subtopics (the central topic duplicates the whole map) |
 | F2 / Space | Edit the text of the topic, or of the selected boundary's title or callout (Enter too for these two) |
+| Ctrl+Shift+N (Cmd+Shift+N on Mac) | Add or edit the topic's note |
 | Arrow keys | Move selection (right/left = child/parent, mirrored on the left side) |
 | Alt+Up / Alt+Down | Move the topic, or the selected boundary with its topics, up or down among its siblings. It stays in its boundaries and summaries, and moves past one it isn't in as a whole; drag it to take it in or out |
 | Alt+Left / Alt+Right | Promote or demote the topic (toward or away from the central topic, mirrored on the left side) |
@@ -55,6 +56,12 @@ Select sibling topics to add a **summary**, a topic behind a brace that spans th
 
 A **callout** is a short note in a solid-colored bubble right above a topic, with a tail pointing down at it, like XMind's callout. Add one from the panel or with the command "Add callout to selected topic"; it opens for typing right away. Enter finishes it, Shift+Enter starts a new line. The bubble and its tail are grouped, so they are selected together; the callout moves with its topic and the map makes room for it. Select it and press Space or Enter to edit it, or Delete to remove it; a callout edited to no text is removed too. A topic has at most one callout (adding another edits the one it has), summaries have none, and it goes when its topic is deleted. Duplicating a topic copies its callout too.
 
+### 🗒️ Notes
+
+A **note** is Markdown kept with a topic and not drawn: decisions, open questions, links, anything too long for the topic or a callout. A topic with a note gets a small yellow mark at its outer top corner, top right on the right side and on the central topic, top left on the left side. Click the mark and the note opens as a sticky note next to it, rendered, its links opening what they point to; it follows the topic as the view scrolls and zooms, and closes with another click on the mark, a click anywhere else on the drawing, or Escape. The marks are laid over the canvas, not drawn on it, so exported images never show them.
+
+Add or edit the note of the selected topic with Ctrl+Shift+N, the **Note** button in the panel (in its **⋯** menu on phones and tablets), the command "Add or edit note of selected topic", or a click on the note shown. It opens for writing right away; Escape or a click elsewhere keeps what is written and closes it, Ctrl+Enter keeps it and shows it rendered. A note written to nothing is removed. Any topic can have one, summaries and the central topic included. A note stays with its topic when it moves, changes level or goes to another map, it goes along with Duplicate, and it is read in view mode too. It goes when its topic is deleted, and is hidden with it while it is collapsed.
+
 ### 🖍️ Highlight
 
 **Highlight** makes topics stand out, like a highlighter pen: they get the theme's highlight background and text color, a thicker border in their branch color, and a soft halo around them. Select one or more topics and click **Highlight** in the panel, or run the command "Highlight selected topics, or turn their highlight off"; again turns it off. The central topic can't be highlighted. A highlight stays when the map gets another theme or is reset, when its topic moves to another level, and on copies made with Duplicate.
@@ -71,7 +78,7 @@ Or drag a topic onto another one to make it a subtopic there, in one move. The t
 
 ### 📝 Markdown outlines
 
-Ctrl+C copies the selected topics as a Markdown bullet list, ready to paste into a note; callouts are left out. Ctrl+V pastes bullet lists, numbered lists or headings back as subtopics of the selected topic. A command builds a whole new map from the outline in the clipboard.
+Ctrl+C copies the selected topics as a Markdown bullet list, ready to paste into a note; a topic's note goes along as a blockquote in its item, and callouts are left out. Ctrl+V pastes bullet lists, numbered lists or headings back as subtopics of the selected topic, with a blockquote under an item, or right under a heading, as its note. A command builds a whole new map from the outline in the clipboard.
 
 ### 🔗 Links to notes
 
@@ -85,7 +92,7 @@ Make your own themes on the **Themes** page of the settings: add one starting fr
 
 ### 📱 Works on mobile
 
-A floating panel offers every action. On phones and tablets it keeps the buttons that add, edit and delete topics, summaries, boundaries and relationships, and puts the rest, callouts, highlights and themes among them, in its **⋯** menu so it fits the screen. You can build maps without a keyboard.
+A floating panel offers every action. On phones and tablets it keeps the buttons that add, edit and delete topics, summaries, boundaries and relationships, and puts the rest, callouts, notes, highlights and themes among them, in its **⋯** menu so it fits the screen. You can build maps without a keyboard.
 
 The panel comes in several styles, chosen in the settings: **Default** like Obsidian's own toolbars, **Accent color**, **High contrast** (dark in a light theme, light in a dark one), **Translucent** over the drawing, or **Colorful icons**.
 
@@ -148,7 +155,7 @@ Color and arrow changes apply to topics and connectors created afterwards. To ap
 
 ### Keyboard shortcuts
 
-The **Keyboard shortcuts** page of the settings lists the keys of every action in the drawing: adding, editing, deleting, duplicating and collapsing topics, moving the selection, moving topics among their siblings and between levels, and finishing the text being edited. Like Obsidian's own hotkeys, remove a key with its **×**, add one with **+** and press it (Escape cancels), or restore an action's defaults; **Restore all defaults** brings back the XMind keys. A key given to one action is taken from the action that had it. Ctrl means Cmd on Mac, either one works. Keys that type a character can't finish editing, and they don't add a child while you type. Copy, cut and paste stay on the system's keys, and the commands, such as "Add boundary around selected topics", get hotkeys in Obsidian's own **Hotkeys** settings.
+The **Keyboard shortcuts** page of the settings lists the keys of every action in the drawing: adding, editing, deleting, duplicating and collapsing topics, writing their notes, moving the selection, moving topics among their siblings and between levels, and finishing the text being edited. Like Obsidian's own hotkeys, remove a key with its **×**, add one with **+** and press it (Escape cancels), or restore an action's defaults; **Restore all defaults** brings back the XMind keys. A key given to one action is taken from the action that had it. Ctrl means Cmd on Mac, either one works. Keys that type a character can't finish editing, and they don't add a child while you type. Copy, cut and paste stay on the system's keys, and the commands, such as "Add boundary around selected topics", get hotkeys in Obsidian's own **Hotkeys** settings.
 
 ## Development
 

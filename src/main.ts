@@ -5,7 +5,8 @@ import {
 import {
   Direction, addBoundary, addCallout, afterDrag, addChild, addRelationship, canAddCallout, followCallouts, followRelations, addSibling, addSummary, areSiblingTopics,
   changeLevel, commitEditing, deleteBoundary, deleteCallout, deleteNode, deleteNodes, demote, dropTargetBox, duplicateNodes, editBoundaryTitle, followHalos, highlightState, editCallout, editNode,
-  editingCallout, editingNode, editingTitle, endTextFit, fitText, isEmptyCallout, isLoneCentral, moveBoundary, moveNode, navigate, newMap, newMapFromOutline, onlyMap, outlineMarkdown, pasteOutline, promote,
+  editingCallout, editingNode, editingTitle, endTextFit, fitText, isEmptyCallout, isLoneCentral, moveBoundary, moveNode, navigate, newMap, newMapFromOutline, noteMarks, noteOf, onlyMap,
+  outlineMarkdown, pasteOutline, promote, setNote,
   relayout, resetAll, resetLayout, selectedBadge, selectedBoundary, selectedCallout, selectedEnds, selectedNode, selectedNodes, selectedTopics, setStructure, setTheme,
   layoutOf, startTextFit, TextFit, toggleAutoAlign, toggleFold, toggleHighlight, topicState, unfold,
 } from "./actions";
@@ -17,6 +18,7 @@ import { AppState, El, ExcalidrawAPI, ExcalidrawView, VIEW_TYPE_EXCALIDRAW, isEx
 import { KEY, STRUCTURES, Structure, calloutData, isStructure, nodeData, titleData } from "./model";
 import { MODE, MODE_KEY, Owner, isAlone, ownerOf, register } from "./mode";
 import { PLAIN, offer, withdraw } from "./chooser";
+import { NoteLayer, OpenNote } from "./note";
 import { isOutline } from "./outline";
 import { FloatingPanel, PANEL_POSITIONS, PANEL_STYLES, PanelActions, PanelPosition, PanelStyle, isPanelPosition, isPanelStyle, themeTitle } from "./panel";
 import {
@@ -83,6 +85,8 @@ interface ViewState {
   raf: number;
   badge: string | null; // topic whose fold badge was clicked, so the click unfolds it once
   drop: HTMLElement; // outline of the topic a dragged topic becomes a subtopic of when dropped
+  notes: NoteLayer; // the marks of the topics' notes, and the note open
+  note: OpenNote | null; // the note open, shown or being written
   file: ExcalidrawView["file"]; // the drawing the fields below are about; the view may open another one
   ownElements?: boolean; // the drawing has mind map elements in it, until the scene changes
   claimed?: boolean; // taken over for mind maps, until the frontmatter says so
@@ -134,7 +138,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
       this.registerDomEvent(win, "keydown", this.onKeyDown, { capture: true });
       for (const type of ["copy", "cut", "paste"] as const) this.registerDomEvent(win, type, this.onClipboard, { capture: true });
       this.registerDomEvent(win, "input", this.onInput, { capture: true });
-      this.registerDomEvent(win, "pointerdown", () => (this.pointerDown = true), { capture: true });
+      this.registerDomEvent(win, "pointerdown", this.onPointerDown, { capture: true });
       this.registerDomEvent(win, "pointerup", this.onPointerUp, { capture: true });
       this.registerDomEvent(win, "pointercancel", this.onPointerUp, { capture: true });
     };
@@ -222,6 +226,11 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
       id: "add-callout",
       name: "Add callout to selected topic",
       checkCallback: (checking) => this.withActiveView(checking, (v) => this.runOnNode(v, (id) => addCallout(v, id))),
+    });
+    this.addCommand({
+      id: "edit-note",
+      name: "Add or edit note of selected topic",
+      checkCallback: (checking) => this.withActiveView(checking, (v) => this.runOnNode(v, (id) => this.writeNote(v, id))),
     });
     this.addCommand({
       id: "toggle-highlight",
@@ -484,16 +493,24 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
     const existing = this.states.get(view);
     if (existing?.api === api) {
       existing.panel.mount(view.contentEl);
+      existing.notes.mount(view.contentEl);
       this.refreshPanel(existing);
+      this.refreshNotes(existing);
       return;
     }
     if (existing) this.detach(existing);
 
     const s: ViewState = {
       view, api, panel: new FloatingPanel(this.panelActions(view), Platform.isMobile), editing: null, fit: null, pending: null, raf: 0, badge: null,
-      drop: createDiv({ cls: "mm-drop-target mm-hidden" }), file: view.file,
+      drop: createDiv({ cls: "mm-drop-target mm-hidden" }), file: view.file, note: null,
+      notes: new NoteLayer(this.app, {
+        toggle: (id) => this.toggleNote(view, id),
+        edit: (id) => this.writeNote(view, id),
+        finish: () => this.finishNote(view),
+      }),
     };
     s.panel.mount(view.contentEl);
+    s.notes.mount(view.contentEl);
     s.unsubscribe = api.onChange?.((_els, appState) => this.onSceneChange(s, appState));
     this.states.set(view, s);
     this.refreshPanel(s);
@@ -508,6 +525,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
     s.fit = null;
     s.panel.destroy();
     s.drop.remove();
+    s.notes.destroy();
   }
 
   private onSceneChange(s: ViewState, appState: AppState) {
@@ -533,6 +551,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
         }
         this.showDropTarget(s);
         this.refreshPanel(s);
+        this.refreshNotes(s);
       });
     }
   }
@@ -605,6 +624,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
       boundary: !editing && !!selectedBoundary(s.view),
       callout: !editing && !!selectedCallout(s.view),
       calloutable: !!node && canAddCallout(s.view, node.id),
+      noted: !!node && !!noteOf(s.view, node.id),
       ...highlightState(s.view, editing ? [editing.id] : selectedTopics(s.view).map((n) => n.id)),
       ...t,
       canDeleteRoot: this.settings.allowDeleteCentralTopic || (!!node && isLoneCentral(s.view, node.id)),
@@ -808,6 +828,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
       addBoundary: () => this.bound(view),
       addRelationship: () => this.relate(view),
       addCallout: on((id) => addCallout(view, id)),
+      editNote: on((id) => this.writeNote(view, id)),
       toggleHighlight: () => this.highlight(view),
       edit: () => void this.edit(view),
       remove: () => void this.remove(view),
@@ -839,9 +860,87 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
     }, 0);
   };
 
+  // ---------- notes ----------
+
+  /** Draws the marks of the notes and the note open, as the drawing and the view now are. */
+  private refreshNotes(s: ViewState) {
+    const st = s.api.getAppState();
+    // In view mode the notes can be read, not written.
+    if (s.note?.edit && st.viewModeEnabled) this.closeNote(s, true);
+    const marks = this.silent(s.view) ? [] : noteMarks(s.view, s.note?.edit ? s.note.id : undefined);
+    // Gone with its topic, hidden under a collapsed one, or emptied; what is being written in it is kept.
+    if (s.note && !marks.some((m) => m.id === s.note!.id)) this.closeNote(s, false);
+    s.notes.update(marks, s.note, st, s.view.contentEl, s.view.contentEl.querySelector(".excalidraw"), s.view.file?.path ?? "");
+  }
+
+  /** Opens the note of a topic next to its mark, or closes it when it is open. */
+  private toggleNote(view: ExcalidrawView, id: string) {
+    const s = this.states.get(view);
+    if (!s) return;
+    const same = s.note?.id === id;
+    this.closeNote(s, false);
+    if (!same) s.note = { id, edit: false };
+    this.refreshNotes(s);
+  }
+
+  /** Opens the note of a topic for writing; it has a mark while it is written, even with no note yet. */
+  private writeNote(view: ExcalidrawView, id: string) {
+    const s = this.states.get(view);
+    if (!s || s.api.getAppState().viewModeEnabled) return;
+    if (s.note?.edit && s.note.id === id) return;
+    this.closeNote(s, false);
+    s.note = { id, edit: true };
+    this.refreshNotes(s);
+  }
+
+  /** Keeps what is written in the note open and shows it. */
+  private finishNote(view: ExcalidrawView) {
+    const s = this.states.get(view);
+    if (!s?.note) return;
+    const id = s.note.id;
+    this.closeNote(s, false);
+    s.note = { id, edit: false };
+    this.refreshNotes(s);
+  }
+
+  /** Closes the note open on the drawing, keeping what is written in it. */
+  private closeNote(s: ViewState, refresh = true) {
+    if (!s.note) return;
+    const draft = s.note.edit ? s.notes.draft() : null;
+    const id = s.note.id;
+    s.note = null;
+    if (draft !== null) setNote(s.view, id, draft);
+    if (refresh) this.refreshNotes(s);
+  }
+
+  /** A press anywhere on the drawing but on the note open, the marks or the panel closes the note. */
+  private onPointerDown = (e: PointerEvent) => {
+    this.pointerDown = true;
+    const target = e.target as Node | null;
+    if (!target) return;
+    const at = target.instanceOf(Element) ? target : target.parentElement;
+    if (at?.closest(".mm-note, .mm-note-mark, .mm-panel")) return;
+    for (const s of this.states.values()) if (s.note && s.view.contentEl.contains(target)) this.closeNote(s);
+  };
+
   // ---------- keyboard ----------
 
   private onKeyDown = (e: KeyboardEvent) => {
+    // Escape closes the note open on the drawing, keeping what is written in it. A note being written takes the key;
+    // one shown lets Excalidraw have it too.
+    if (e.key === "Escape" && !e.isComposing) {
+      const view = this.activeView();
+      const s = view && this.states.get(view);
+      if (s?.note) {
+        const writing = s.note.edit;
+        this.closeNote(s);
+        if (writing) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+      }
+    }
     this.handleKey(e);
   };
 
@@ -881,6 +980,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
       if (!editingNode(view)) return null;
       if (editorIs("finishEditing")) return onNode(() => undefined);
       if (editorIs("addChild")) return onNode((id) => addChild(view, id));
+      if (editorIs("editNote")) return onNode((id) => this.writeNote(view, id));
       return null;
     }
     if (target.isContentEditable || target.instanceOf(HTMLInputElement) || target.instanceOf(HTMLTextAreaElement)) return null;
@@ -919,6 +1019,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
     // Held, the key would open the editor again and again.
     if (is("edit")) return e.repeat ? null : onNode((id) => editNode(view, id));
     if (is("toggleFold")) return onNode((id) => toggleFold(view, id));
+    if (is("editNote")) return e.repeat ? null : onNode((id) => this.writeNote(view, id));
     if (is("moveUp")) return onNode((id) => moveNode(view, id, true));
     if (is("moveDown")) return onNode((id) => moveNode(view, id, false));
     if (is("levelLeft")) return onNode((id) => changeLevel(view, id, "left"));

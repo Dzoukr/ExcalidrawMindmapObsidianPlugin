@@ -45,3 +45,16 @@ test("JSON and blank text are not outlines", () => {
   assert.equal(isOutline("[link](x)"), true);
   assert.equal(isOutline("- a"), true);
 });
+
+test("a blockquote under an item is its note, round trip included", () => {
+  const items: OutlineItem[] = [t("Central", { text: "A\nsecond line", note: "**Decided**\n\n- one\n- [[Link]]", children: [t("A1")] }, t("B"))];
+  const md = toMarkdown(items);
+  assert.equal(md, "- Central\n\t- A\n\t  second line\n\t  > **Decided**\n\t  >\n\t  > - one\n\t  > - [[Link]]\n\t\t- A1\n\t- B");
+  assert.deepEqual(parseOutline(md), items);
+});
+
+test("a blockquote right under a heading is its note, one not under an item is an item", () => {
+  assert.deepEqual(parseOutline("# Title\n> note\n- a\n> quote"), [{ text: "Title", note: "note", children: [t("a"), t("> quote")] }]);
+  assert.deepEqual(parseOutline("- a\n  >\n  > x\n  >"), [{ text: "a", note: "x", children: [] }]);
+  assert.deepEqual(parseOutline("- a\n  >\n- b"), [t("a"), t("b")]);
+});

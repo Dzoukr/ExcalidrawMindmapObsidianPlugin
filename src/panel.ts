@@ -11,6 +11,7 @@ export interface PanelActions {
   addBoundary: () => void;
   addRelationship: () => void;
   addCallout: () => void;
+  editNote: () => void;
   toggleHighlight: () => void;
   edit: () => void;
   remove: () => void;
@@ -39,6 +40,7 @@ export interface PanelState {
   boundary: boolean; // a boundary (frame or title) is selected instead of a node
   callout: boolean; // a callout is selected instead of a node
   calloutable: boolean; // the selected node can get a callout, or has one to edit
+  noted: boolean; // the selected node has a note, to edit instead of adding one
   highlightable: boolean; // a selected topic, other than a central one, can be highlighted
   highlighted: boolean; // all the selected topics that can be highlighted are
   foldable: boolean; // that node can be collapsed or expanded
@@ -82,7 +84,7 @@ export function themeTitle(t: Theme): DocumentFragment {
 }
 
 type Key =
-  | "newMap" | "child" | "sibling" | "summary" | "boundary" | "relation" | "callout" | "highlight" | "edit" | "remove"
+  | "newMap" | "child" | "sibling" | "summary" | "boundary" | "relation" | "callout" | "note" | "highlight" | "edit" | "remove"
   | "copy" | "paste" | "duplicate" | "promote" | "demote" | "fold" | "layout" | "theme" | "pause" | "more";
 
 /**
@@ -124,6 +126,7 @@ export class FloatingPanel {
     button(g2, "boundary", "square-dashed", "Add boundary around the selected topics", a.addBoundary);
     button(g2, "relation", "spline", "Add relationship from the first to the second selected topic or boundary", a.addRelationship);
     if (!compact) button(g2, "callout", "message-square", "Add callout, a note above the topic", a.addCallout);
+    if (!compact) button(g2, "note", "sticky-note", () => withHint(this.state?.noted ? "Edit note" : "Add note, a sticky note not drawn", a.shortcut("editNote")), a.editNote);
     if (!compact) button(g2, "highlight", "highlighter", "Highlight", a.toggleHighlight);
     button(g2, "edit", "pencil", hinted("Edit text", "edit"), a.edit);
     button(g2, "remove", "trash-2", hinted("Delete with subtopics", "remove"), a.remove);
@@ -205,6 +208,7 @@ export class FloatingPanel {
     item(s?.node ? "Paste Markdown as subtopics" : "Paste Markdown as a new map", "clipboard-paste", true, a.paste);
     item("Duplicate with subtopics", "copy-plus", !!s && (s.topics || s.node) && !s.summary, a.duplicate);
     item("Add callout", "message-square", !!s?.calloutable, a.addCallout);
+    item(s?.noted ? "Edit note" : "Add note", "sticky-note", !!s?.node, a.editNote);
     item(s?.highlighted ? "Remove highlight" : "Highlight", "highlighter", !!s?.highlightable, a.toggleHighlight);
     menu.addSeparator();
     item("Promote to the parent's level", "indent-decrease", !!s?.promote, a.promote);
@@ -277,6 +281,12 @@ export class FloatingPanel {
     set("boundary", s.siblings);
     set("relation", s.pair);
     set("callout", s.calloutable);
+    set("note", s.node);
+    const note = this.buttons.get("note");
+    if (note && note.dataset.noted !== String(s.noted)) {
+      note.dataset.noted = String(s.noted);
+      note.setAttr("aria-label", this.labels.get("note")!());
+    }
     set("highlight", s.highlightable);
     this.buttons.get("highlight")?.setAttr("aria-label", s.highlighted ? "Remove highlight" : "Highlight");
     set("edit", s.node || s.boundary || s.callout);

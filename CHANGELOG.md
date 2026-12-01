@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0
+
+### New
+
+- **Notes**: Markdown kept with a topic and not drawn, like the notes of the C4 plugin. A topic with a note has a small yellow mark at its outer top corner; click it and the note opens as a sticky note next to the topic, rendered, its links opening what they point to. Write one with Ctrl+Shift+N, the **Note** button in the panel, the command "Add or edit note of selected topic", or a click on the note shown: Escape or a click elsewhere keeps it, Ctrl+Enter keeps it and shows it. Notes go along with Duplicate, and with Ctrl+C and Ctrl+V as a blockquote in the topic's Markdown item. The marks are not drawn, so exported images don't show them.
+
 ## 1.9.2
 
 ### Fixed

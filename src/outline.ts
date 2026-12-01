@@ -2,12 +2,14 @@
 
 export interface OutlineItem {
   text: string;
+  note?: string; // Markdown, written as a blockquote under the item
   children: OutlineItem[];
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?$/;
 const BULLET = /^(?:[-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^([-*_])(?:\s*\1){2,}$/;
+const QUOTE = /^>\s?(.*)$/;
 const LIST_LEVEL = 10; // list items and plain lines nest below any heading
 
 /** Width of the leading whitespace, a tab counting as four columns. */
@@ -25,12 +27,15 @@ function indentOf(line: string): number {
  * Parses headings, bullet and numbered lists nested by indentation, and plain lines into a tree.
  * Headings nest by level, lists below the heading they follow. A plain line indented under
  * a list item continues the item's text on a new line; other plain lines are items of their own.
+ * A blockquote indented under a list item, or right under a heading, is the item's note.
  */
 export function parseOutline(md: string): OutlineItem[] {
   const top: OutlineItem[] = [];
   const open: { level: number; item: OutlineItem }[] = [];
   let indents: number[] = []; // indentation of the open list levels
   let last: { item: OutlineItem; indent: number } | null = null; // list item that indented lines continue
+  let heading: OutlineItem | null = null; // heading just read, which a blockquote right under it is the note of
+  const notes = new Map<OutlineItem, string[]>();
 
   const add = (level: number, text: string): OutlineItem => {
     const item: OutlineItem = { text, children: [] };
@@ -44,9 +49,16 @@ export function parseOutline(md: string): OutlineItem[] {
     const content = raw.trim();
     if (!content || RULE.test(content)) continue;
     const indent = indentOf(raw);
+    const q = QUOTE.exec(content);
+    const noted = q && (last && indent > last.indent ? last.item : heading);
+    if (q && noted) {
+      notes.set(noted, [...(notes.get(noted) ?? []), q[1]]);
+      continue;
+    }
+    heading = null;
     const h = indent < 4 ? HEADING.exec(content) : null;
     if (h) {
-      add(h[1].length, h[2]);
+      heading = add(h[1].length, h[2]);
       indents = [];
       last = null;
       continue;
@@ -66,10 +78,17 @@ export function parseOutline(md: string): OutlineItem[] {
     indents = [];
     last = null;
   }
+  for (const [item, lines] of notes) {
+    const note = lines.join("\n").replace(/^\s*\n|\n\s*$/g, "");
+    if (note.trim()) item.note = note;
+  }
   return top;
 }
 
-/** Bullet list indented with tabs, like Obsidian's; the further lines of a topic continue its item. */
+/**
+ * Bullet list indented with tabs, like Obsidian's; the further lines of a topic continue its item, and its note follows
+ * them as a blockquote in the item.
+ */
 export function toMarkdown(items: OutlineItem[]): string {
   const out: string[] = [];
   const walk = (it: OutlineItem, depth: number) => {
@@ -77,6 +96,7 @@ export function toMarkdown(items: OutlineItem[]): string {
     const [first, ...rest] = it.text.split("\n");
     out.push(`${pad}- ${first}`);
     for (const line of rest) if (line.trim()) out.push(`${pad}  ${line}`);
+    if (it.note?.trim()) for (const line of it.note.split("\n")) out.push(line.trim() ? `${pad}  > ${line}` : `${pad}  >`);
     for (const c of it.children) walk(c, depth + 1);
   };
   for (const it of items) walk(it, 0);

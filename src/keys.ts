@@ -5,7 +5,7 @@
  */
 
 export type KeyAction =
-  | "addChild" | "addSibling" | "addSiblingAbove" | "edit" | "finishEditing" | "remove" | "duplicate" | "toggleFold"
+  | "addChild" | "addSibling" | "addSiblingAbove" | "edit" | "editNote" | "finishEditing" | "remove" | "duplicate" | "toggleFold"
   | "selectUp" | "selectDown" | "selectLeft" | "selectRight" | "moveUp" | "moveDown" | "levelLeft" | "levelRight";
 
 export type Shortcuts = Record<KeyAction, string[]>;
@@ -15,6 +15,7 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   addSibling: ["Enter"],
   addSiblingAbove: ["Shift+Enter"],
   edit: ["F2", "Space"],
+  editNote: ["Mod+Shift+N"],
   finishEditing: ["Enter"],
   remove: ["Delete", "Backspace"],
   duplicate: ["Mod+D"],
@@ -44,6 +45,7 @@ export const SHORTCUT_GROUPS: { heading: string; actions: ShortcutInfo[] }[] = [
       { id: "addSibling", name: "Add sibling below" },
       { id: "addSiblingAbove", name: "Add sibling above" },
       { id: "edit", name: "Edit text", desc: "Of the topic, or of the selected boundary's title or callout. The keys that add a sibling edit a boundary or callout too." },
+      { id: "editNote", name: "Add or edit note", desc: "Opens the note of the topic, a sticky note next to it, for writing. While editing a topic too: commits the text first." },
       { id: "remove", name: "Delete", desc: "The selected topics with their subtopics, or the selected boundary or callout." },
       { id: "duplicate", name: "Duplicate", desc: "The selected topics with their subtopics." },
       { id: "toggleFold", name: "Collapse or expand" },
@@ -76,7 +78,7 @@ export const SHORTCUT_GROUPS: { heading: string; actions: ShortcutInfo[] }[] = [
 export const KEY_ACTIONS = Object.keys(DEFAULT_SHORTCUTS) as KeyAction[];
 
 /** Where an action's keys work: on the selection, or in the text editor. Shortcuts conflict only within one. */
-const CONTEXTS: Partial<Record<KeyAction, ("selection" | "editing")[]>> = { finishEditing: ["editing"], addChild: ["selection", "editing"] };
+const CONTEXTS: Partial<Record<KeyAction, ("selection" | "editing")[]>> = { finishEditing: ["editing"], addChild: ["selection", "editing"], editNote: ["selection", "editing"] };
 const contexts = (a: KeyAction) => CONTEXTS[a] ?? ["selection"];
 
 interface Parsed {

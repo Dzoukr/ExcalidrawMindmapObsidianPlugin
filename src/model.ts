@@ -32,6 +32,7 @@ export interface NodeData {
   summary?: string[]; // summary topic: ids of the siblings it spans, the range runs from the first to the last still present
   folded?: boolean; // subtopics, summaries and boundaries are hidden
   highlight?: PlainLook; // highlighted: the look the topic has without it, to go back to when it is turned off
+  note?: string; // Markdown, not drawn: shown as a sticky note over the canvas from a mark at the topic's corner
   ox?: number; // manual offset
   oy?: number;
   lx?: number; // last position placed by layout

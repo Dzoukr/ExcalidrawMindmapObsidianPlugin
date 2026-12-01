@@ -265,6 +265,165 @@ body.is-phone .mm-btn svg {
   display: none;
 }
 
+/* The colors of a sticky note, yellow in light and dark themes alike, as on paper; the same as the C4 plugin's. */
+.mm-host {
+  --mm-sticky: #fff3a6;
+  --mm-sticky-fold: #f0dc6e;
+  --mm-sticky-edge: #d9c24f;
+  --mm-sticky-text: #3b3410;
+  --mm-sticky-muted: #6b5f1f;
+}
+
+/* Over the canvas, the marks of the topics that have a note, at their outer top corners. Not drawn, so not exported;
+   only the marks take the pointer. */
+.mm-note-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.mm-note-marks .mm-note-mark {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.mm-note-marks .mm-note-mark-dot {
+  fill: var(--mm-sticky);
+  stroke: var(--mm-sticky-edge);
+  stroke-width: 1;
+  transition: stroke-width 0.1s;
+}
+
+.mm-note-marks .mm-note-mark:hover .mm-note-mark-dot {
+  stroke-width: 2;
+}
+
+/* The mark of the note open: as the fold of the note. */
+.mm-note-marks .mm-note-mark.is-open .mm-note-mark-dot {
+  fill: var(--mm-sticky-fold);
+  stroke-width: 2;
+}
+
+.mm-note-marks .mm-note-mark-icon {
+  color: var(--mm-sticky-text);
+  stroke-width: 2.5;
+}
+
+/* The note open: a sticky note over the canvas next to its mark, placed by the plugin, its bottom right corner folded. */
+.mm-note {
+  position: absolute;
+  left: var(--mm-note-x, 0);
+  top: var(--mm-note-y, 0);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  /* As wide as the note, a short one not narrower than the minimum, a long one wrapped at the maximum. */
+  width: max-content;
+  min-width: min(140px, calc(100% - 16px));
+  max-width: min(280px, calc(100% - 16px));
+  overflow-wrap: anywhere;
+  max-height: min(400px, calc(100% - 16px));
+  color: var(--mm-sticky-text);
+  background: linear-gradient(315deg, transparent 12px, var(--mm-sticky) 12px);
+  border-radius: 2px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18)) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.12));
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+}
+
+/* The fold: the corner turned over onto the note. */
+.mm-note::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 17px;
+  height: 17px;
+  background: linear-gradient(315deg, transparent 50%, var(--mm-sticky-fold) 50%);
+  border-top-left-radius: 2px;
+  pointer-events: none;
+}
+
+.mm-note.mm-hidden {
+  display: none;
+}
+
+/* Being written: as wide as the widest note, for the text field. */
+.mm-note.is-editing {
+  width: min(280px, calc(100% - 16px));
+}
+
+.mm-note.is-editing .mm-note-body {
+  display: none;
+}
+
+.mm-note-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  user-select: text;
+  cursor: text;
+  /* Obsidian's Markdown colors, in the note's own. */
+  --text-normal: var(--mm-sticky-text);
+  --text-muted: var(--mm-sticky-muted);
+  --text-faint: var(--mm-sticky-muted);
+  --link-color: var(--mm-sticky-text);
+  --link-color-hover: var(--mm-sticky-text);
+  --link-external-color: var(--mm-sticky-text);
+  --link-external-color-hover: var(--mm-sticky-text);
+  --link-unresolved-color: var(--mm-sticky-muted);
+  --code-background: rgba(0, 0, 0, 0.06);
+  --code-normal: var(--mm-sticky-text);
+  --blockquote-border-color: var(--mm-sticky-edge);
+  --hr-color: var(--mm-sticky-edge);
+  --checkbox-border-color: var(--mm-sticky-muted);
+}
+
+.mm-note-body a {
+  text-decoration: underline;
+}
+
+/* No margin above the first block of the note or below its last one: the padding is the margin. Obsidian renders each
+   block in a div of its own. */
+.mm-note-body > :first-child,
+.mm-note-body > :first-child > :first-child {
+  margin-top: 0;
+}
+
+.mm-note-body > :last-child,
+.mm-note-body > :last-child > :last-child {
+  margin-bottom: 0;
+}
+
+/* The note being written: its Markdown source, on the paper itself, growing with what is written. */
+.mm-note textarea.mm-note-editor {
+  display: block;
+  width: 100%;
+  min-height: calc(6lh + 36px);
+  max-height: min(400px, calc(100vh - 16px));
+  field-sizing: content;
+  padding: 16px 20px 20px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--mm-sticky-text);
+  caret-color: var(--mm-sticky-text);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  tab-size: 4;
+}
+
+.mm-note textarea.mm-note-editor::placeholder {
+  color: var(--mm-sticky-muted);
+}
+
 /* On a drawing nobody's yet, the row where each plugin drawing its own kind of diagram offers to take it over. Shared
    by those plugins, which all style it with these same rules (see src/chooser.ts). */
 .dzoukr-diagram-chooser {
