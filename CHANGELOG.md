@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.2
+
+### Fixed
+
+- Typing over a topic's selected text replaces it again. With Excalidraw 2.29.4, the first key put the old text back and typing went in after its first letter.
+
 ## 1.9.0
 
 ### New

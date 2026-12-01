@@ -277,8 +277,16 @@ export function fitText(view: ExcalidrawView, fit: TextFit, editing: El): void {
   fit.width = next.width;
   const tx = new SceneTx(view);
   tx.patch(topic.id, next);
+  // Until its editor has seen an input, Excalidraw resets the editor to the stored text on every scene change.
+  // This runs before that, on the first keystroke too, so the typed text and the caret are put back.
+  const input = fit.input;
+  const typed = input && { value: input.value, start: input.selectionStart, end: input.selectionEnd, dir: input.selectionDirection };
   // Not "NEVER": the undo step of the edit would then not know the old width, and undo would keep the new one.
   tx.commit("EVENTUALLY");
+  if (input && typed && input.value !== typed.value) {
+    input.value = typed.value;
+    input.setSelectionRange(typed.start, typed.end, typed.dir ?? undefined);
+  }
 }
 
 export function endTextFit(fit: TextFit): void {
