@@ -206,8 +206,14 @@ export function computeLayout(
   const callouts = new Map<string, Box>();
   const decorations = new Map<string, Box[]>(); // summary or boundary id -> everything it draws
   const placeCallout = (n: LNode, box: Box) => {
-    if (n.callout) callouts.set(n.id, calloutBox(box, size(n.callout)));
-
+    if (n.callout) callouts.set(n.id, calloutBox(box, size(n.callout), n.side));
+  };
+  // A topic and the part of its callout wider than it: its subtopics go beyond both, so the callout doesn't cover them.
+  const reach = (n: LNode, box: Box): Box => {
+    const c = callouts.get(n.id);
+    if (!c) return box;
+    const x = Math.min(box.x, c.x);
+    return { ...box, x, w: Math.max(box.x + box.w, c.x + c.w) - x };
   };
   const rs = size(root.id);
   const rootBox = { x: rootCenter.x - rs.w / 2, y: rootCenter.y - rs.h / 2, w: rs.w, h: rs.h };
@@ -240,7 +246,7 @@ export function computeLayout(
     const box = { x: x + o.x, y: c.y + c.h / 2 - sz.h / 2 + o.y, w: sz.w, h: sz.h };
     boxes.set(s.node.id, box);
     placeCallout(s.node, box);
-    place(box, s.node, s.node.children, side, depth + 1);
+    place(reach(s.node, box), s.node, s.node.children, side, depth + 1);
     decorations.set(s.node.id, [brace, ...subtreeBoxes(s.node)]);
   };
 
@@ -272,7 +278,7 @@ export function computeLayout(
         const box = { x: x + o.x, y: t + above.get(k.id)! - s.h / 2 + o.y, w: s.w, h: s.h };
         boxes.set(k.id, box);
         placeCallout(k, box);
-        place(box, k, k.children, side, depth + 1);
+        place(reach(k, box), k, k.children, side, depth + 1);
         t += sh + m.bottom(k.id) + gap;
       }
       top += gh + gap;
@@ -297,8 +303,8 @@ export function computeLayout(
       done.push(d);
     }
   };
-  place(rootBox, root, root.children.filter((c) => c.side !== "L"), "R", 1);
-  place(rootBox, root, root.children.filter((c) => c.side === "L"), "L", 1);
+  place(reach(root, rootBox), root, root.children.filter((c) => c.side !== "L"), "R", 1);
+  place(reach(root, rootBox), root, root.children.filter((c) => c.side === "L"), "L", 1);
   return { boxes, braces, boundaries, callouts };
 }
 
@@ -312,9 +318,14 @@ export function fitToText(box: { x: number; width: number }, textWidth: number, 
   return { x, width };
 }
 
-/** The bubble of a callout of the given size, right above its topic and centered on it. */
-export function calloutBox(topic: Box, s: Size): Box {
-  return { x: topic.x + topic.w / 2 - s.w / 2, y: topic.y - CALLOUT_GAP - s.h, w: s.w, h: s.h };
+/**
+ * The bubble of a callout of the given size, right above its topic and centered on it. One wider than a topic
+ * on a side starts at the topic's edge toward its parent, so it stays clear of the parent and the connector.
+ */
+export function calloutBox(topic: Box, s: Size, side: Side | null = null): Box {
+  const centered = topic.x + topic.w / 2 - s.w / 2;
+  const x = s.w <= topic.w || side === null ? centered : side === "R" ? topic.x : topic.x + topic.w - s.w;
+  return { x, y: topic.y - CALLOUT_GAP - s.h, w: s.w, h: s.h };
 }
 
 /**

@@ -3,7 +3,7 @@ import {
   normalizePath, setIcon,
 } from "obsidian";
 import {
-  Direction, addBoundary, addCallout, afterDrag, addChild, addRelationship, canAddCallout, followCallouts, followRelations, addSibling, addSummary, areSiblingTopics,
+  Direction, addBoundary, addCallout, afterDrag, calloutFonts, addChild, addRelationship, canAddCallout, followCallouts, followRelations, addSibling, addSummary, areSiblingTopics,
   changeLevel, commitEditing, deleteBoundary, deleteCallout, deleteNode, deleteNodes, demote, dropTargetBox, duplicateNodes, editBoundaryTitle, followHalos, highlightState, editCallout, editNode,
   editingCallout, editingNode, editingTitle, endTextFit, fitText, isEmptyCallout, isLoneCentral, moveBoundary, moveNode, navigate, newMap, newMapFromOutline, noteMarks, noteOf, onlyMap,
   outlineMarkdown, pasteOutline, promote, setNote,
@@ -113,6 +113,7 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
   // drawings that are the mind map's: the plugin leaves the others alone anyway.
   private paused = false;
   private pointerDown = false;
+  private fonts: Map<string, number> | null = null; // font sizes of the callouts when the press on the canvas started
 
   async onload() {
     this.settings = mergeSettings((await this.loadData()) as Partial<Settings> | null);
@@ -851,12 +852,14 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
   /** Lays out the maps where something was just moved, so subtopics follow and the drop takes effect. */
   private onPointerUp = () => {
     this.pointerDown = false;
+    const fonts = this.fonts;
+    this.fonts = null;
     for (const s of this.states.values()) s.drop.addClass("mm-hidden");
     const view = this.activeView();
     if (!view || this.silent(view)) return;
     window.setTimeout(() => {
       const st = view.excalidrawAPI?.getAppState();
-      if (st && !st.viewModeEnabled && !st.editingTextElement) afterDrag(view);
+      if (st && !st.viewModeEnabled && !st.editingTextElement) afterDrag(view, fonts);
     }, 0);
   };
 
@@ -918,6 +921,8 @@ export default class ExcalidrawMindMapPlugin extends Plugin {
     this.pointerDown = true;
     const target = e.target as Node | null;
     if (!target) return;
+    const view = this.activeView();
+    this.fonts = view && !this.silent(view) && target.instanceOf(HTMLCanvasElement) && view.contentEl.contains(target) ? calloutFonts(view) : null;
     const at = target.instanceOf(Element) ? target : target.parentElement;
     if (at?.closest(".mm-note, .mm-note-mark, .mm-panel")) return;
     for (const s of this.states.values()) if (s.note && s.view.contentEl.contains(target)) this.closeNote(s);

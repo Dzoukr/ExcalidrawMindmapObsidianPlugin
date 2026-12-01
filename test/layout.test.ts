@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { LNode, PlacedInfo } from "../src/layout.ts";
 import {
   BOUNDARY_PAD, BRACE_GAP, BRACE_W, CALLOUT_GAP, RELATION_GAP, ROOT_H_GAP, TAIL_HALF, TAIL_INSET, TITLE_INSET, TITLE_OVERLAP, H_GAP, SUMMARY_GAP, V_GAP, V_GAP_L1, computeLayout, dropsOnto,
-  findFreeSpot, fitToText, relationBend, relationPoints, tailPoints, updateOffsets,
+  calloutBox, findFreeSpot, fitToText, relationBend, relationPoints, tailPoints, updateOffsets,
 } from "../src/layout.ts";
 
 const node = (id: string, side: "R" | "L" | null, children: LNode[] = []): LNode => ({ id, side, children });
@@ -255,4 +255,36 @@ test("a topic sized to its text rounds the text width up and keeps the minimum",
   const box = { x: 0, width: 50 };
   assert.equal(fitToText(box, 30.2, 24, 10, "R").width, 51);
   assert.equal(fitToText(box, 5, 24, 10, "R").width, 44);
+});
+
+test("a callout wider than its topic starts at the topic's edge toward its parent", () => {
+  const topic = { x: 0, y: 0, w: 100, h: 40 };
+  assert.equal(calloutBox(topic, { w: 60, h: 20 }, "R").x, 20); // narrower: centered
+  assert.equal(calloutBox(topic, { w: 200, h: 20 }, "R").x, 0);
+  assert.equal(calloutBox(topic, { w: 200, h: 20 }, "L").x, -100);
+  assert.equal(calloutBox(topic, { w: 200, h: 20 }, null).x, -50); // the central topic: centered
+});
+
+test("subtopics go beyond a callout wider than their topic", () => {
+  const sizes = (id: string) => (id === "c" ? { w: 300, h: 20 } : id === "lc" ? { w: 300, h: 20 } : { w: 100, h: 40 });
+  const a = node("a", "R", [node("a1", "R")]);
+  a.callout = "c";
+  const l = node("l", "L", [node("l1", "L")]);
+  l.callout = "lc";
+  const { boxes: b, callouts } = computeLayout(node("r", null, [a, l]), sizes, zero, { x: 0, y: 0 });
+  const c = callouts.get("a")!;
+  assert.equal(c.x, b.get("a")!.x);
+  assert.equal(b.get("a1")!.x, c.x + c.w + H_GAP);
+  const lc = callouts.get("l")!;
+  assert.equal(lc.x + lc.w, b.get("l")!.x + b.get("l")!.w);
+  assert.equal(b.get("l1")!.x + b.get("l1")!.w, lc.x - H_GAP);
+});
+
+test("main topics go beyond a callout wider than the central topic", () => {
+  const sizes = (id: string) => (id === "c" ? { w: 300, h: 20 } : { w: 100, h: 40 });
+  const root = node("r", null, [node("a", "R"), node("l", "L")]);
+  root.callout = "c";
+  const { boxes: b } = computeLayout(root, sizes, zero, { x: 0, y: 0 });
+  assert.equal(b.get("a")!.x, 150 + ROOT_H_GAP);
+  assert.equal(b.get("l")!.x + 100, -150 - ROOT_H_GAP);
 });

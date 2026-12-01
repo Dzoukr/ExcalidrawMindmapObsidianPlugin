@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.1
+
+### Fixed
+
+- While a topic's text is typed, the map is laid out again as the topic grows, so the text no longer covers the topics next to it until editing ends.
+- A callout's long text wraps, and a callout wider than its topic no longer covers other topics: it starts at the topic's edge toward its parent, and the subtopics go beyond it.
+- A resized callout goes back to the size of its text.
+
 ## 1.10.0
 
 ### New

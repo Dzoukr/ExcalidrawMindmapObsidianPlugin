@@ -1,7 +1,7 @@
 import { Notice } from "obsidian";
 import { Binding, El, ExcalidrawAutomate, ExcalidrawView, SceneTx, getEA } from "./excalidraw";
 import {
-  Box, Brace, MOVE_EPSILON, RELATION_BEND, Side, Vec, bracePoints, calloutBox, computeLayout, dropsOnto, edgePoints, findFreeSpot, fitToText, relationBend, relationPoints,
+  Box, Brace, MOVE_EPSILON, RELATION_BEND, Side, Vec, bracePoints, calloutBox, computeLayout, dropsOnto, edgePoints, findFreeSpot, relationBend, relationPoints,
   tailPoints, updateOffsets,
 } from "./layout";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./model";
 import { OutlineItem, outlineTexts, parseOutline, toMarkdown } from "./outline";
 import {
-  BADGE_FONT_SIZE, BADGE_GAP, BADGE_PADDING, BOUNDARY_TEXT, Branch, CALLOUT_FONT_SIZE, CALLOUT_PADDING, CALLOUT_TEXT, Colors, DEFAULT_TEXT, MIN_TEXT_WIDTH,
+  BADGE_FONT_SIZE, BADGE_GAP, BADGE_PADDING, BOUNDARY_TEXT, Branch, CALLOUT_FONT_SIZE, CALLOUT_PADDING, CALLOUT_TEXT, CALLOUT_TEXT_WIDTH, Colors, DEFAULT_TEXT, MIN_TEXT_WIDTH,
   NodeStyle, SUMMARY_PADDING, SUMMARY_TEXT, TITLE_FONT_SIZE, TITLE_PADDING, Theme, branchColor, colorsOf, connectorArrowhead, newMapDefaults, paddingFor,
   highlightStyle, styleFor, summaryStyle, themeIn,
 } from "./styles";
@@ -230,20 +230,20 @@ export function commitEditing(view: ExcalidrawView): boolean {
 }
 
 /**
- * A text being edited and, when it is a topic's, what it takes to keep the topic as wide as the text. It is
+ * A text being edited and, when it is a topic's, what it takes to keep the map laid out around it. It is
  * worked out once when editing starts, so a keystroke only measures the text and, when that changes the
- * width, resizes the topic. End it with endTextFit.
+ * topic's size, lays the map out again. End it with endTextFit.
  */
 export interface TextFit {
   textId: string; // the text element being edited
-  topic: { id: string; box: { x: number; width: number }; padX: number; side: Side | null } | null; // null: not a topic that follows its text
-  width: number; // the topic's width as last set
+  topic: { id: string; root: string; pad: { padX: number; padY: number } } | null; // null: not a topic that follows its text
+  size: { w: number; h: number }; // the topic's size as last laid out
   ea: ExcalidrawAutomate | null; // measures the text, for the whole edit
   input: HTMLTextAreaElement | null; // Excalidraw's text editor
 }
 
 export function startTextFit(view: ExcalidrawView, editing: El): TextFit {
-  const fit: TextFit = { textId: editing.id, topic: null, width: 0, ea: null, input: null };
+  const fit: TextFit = { textId: editing.id, topic: null, size: { w: 0, h: 0 }, ea: null, input: null };
   const api = view.excalidrawAPI;
   const cid = editing.containerId;
   if (!api || !cid) return fit;
@@ -255,28 +255,26 @@ export function startTextFit(view: ExcalidrawView, editing: El): TextFit {
   if (!node) return fit;
   fit.ea = getEA(view);
   if (!fit.ea) return fit;
-  fit.topic = { id: cid, box: { x: el.x, width: el.width }, padX: padOf(node).padX, side: node.side };
-  fit.width = el.width;
+  fit.topic = { id: cid, root: d.root, pad: padOf(node) };
+  fit.size = { w: el.width, h: el.height };
   return fit;
 }
 
 /**
- * While a topic's text is typed, widens the topic to fit its longest line, so the text does not wrap at
- * the topic's old width and the topic keeps the shape it gets once editing ends. It only resizes the topic
- * itself; the whole map is laid out again when editing ends.
+ * While a topic's text is typed, sizes the topic to fit it and lays its map out again, so the text does not
+ * wrap at the topic's old width and the neighbouring topics make room for it as it grows.
  */
 export function fitText(view: ExcalidrawView, fit: TextFit, editing: El): void {
   const { topic, ea } = fit;
   if (!topic || !ea) return;
   if (!fit.input?.isConnected) fit.input = view.contentEl.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg");
-  ea.style.fontFamily = editing.fontFamily;
-  ea.style.fontSize = editing.fontSize;
   const raw = fit.input?.value ?? editing.originalText ?? editing.text ?? "";
-  const next = fitToText(topic.box, ea.measureText(raw.length ? raw : " ").width, MIN_TEXT_WIDTH, topic.padX, topic.side);
-  if (near(fit.width, next.width)) return;
-  fit.width = next.width;
+  const next = measureBox(ea, editing, topic.pad, raw);
+  if (near(fit.size.w, next.w) && near(fit.size.h, next.h)) return;
+  fit.size = { w: next.w, h: next.h };
   const tx = new SceneTx(view);
-  tx.patch(topic.id, next);
+  layoutMap(tx, ea, topic.root, { id: editing.id, raw });
+  syncHalos(tx, ea);
   // Until its editor has seen an input, Excalidraw resets the editor to the stored text on every scene change.
   // This runs before that, on the first keystroke too, so the typed text and the caret are put back.
   const input = fit.input;
@@ -653,15 +651,44 @@ function colorsAt(tx: SceneTx, id: string | undefined): Colors {
 
 // ---------- layout ----------
 
-interface NodeSize { w: number; h: number; tw: number; th: number; }
+interface NodeSize { w: number; h: number; tw: number; th: number; shown?: string; } // shown: the text wrapped, when it is
 
 const padOf = (n: MMNode) => (n.data.summary ? SUMMARY_PADDING : paddingFor(n.depth));
 
 /** Whether the callout is off the place right above its topic, where the layout puts it. */
-const misplaced = (c: El, topic: El): boolean => {
-  const b = calloutBox(boxOf(topic), { w: c.width, h: c.height });
+const misplaced = (c: El, topic: El, side: Side | null): boolean => {
+  const b = calloutBox(boxOf(topic), { w: c.width, h: c.height }, side);
   return isMove({ x: c.x - b.x, y: c.y - b.y });
 };
+
+/** Whether the callout's bubble was resized: the layout sizes it to its text. */
+const resized = (c: MMCallout): boolean =>
+  !!c.text && (!near(c.el.width, c.text.width + 2 * CALLOUT_PADDING.padX) || !near(c.el.height, c.text.height + 2 * CALLOUT_PADDING.padY));
+
+/** The side of a topic as drawn: where it is from its parent, none for a central topic. */
+const sideAt = (topic: El, byId: Map<string, El>): Side | null => {
+  const p = nodeData(topic)?.parent;
+  const parent = p ? byId.get(p) : undefined;
+  return parent ? (middle(topic).x < middle(parent).x ? "L" : "R") : null;
+};
+
+/** The text broken into lines no wider than the width, at spaces; a longer word keeps a line of its own. */
+function wrapText(ea: ExcalidrawAutomate, raw: string, width: number): string {
+  const fits = (s: string) => ea.measureText(s).width <= width;
+  return raw.split("\n").map((para) => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of para.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && !fits(next)) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    lines.push(line);
+    return lines.join("\n");
+  }).join("\n");
+}
 
 /** Moves the callout's tail to run from its bubble to its topic. */
 function placeTail(tx: SceneTx, tail: El, bubble: Box, topic: Box) {
@@ -675,18 +702,21 @@ function placeTail(tx: SceneTx, tail: El, bubble: Box, topic: Box) {
   tx.patch(tail.id, { x: t.x, y: t.y, points: t.points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
 }
 
-function measureBox(ea: ExcalidrawAutomate, text: El | null, pad: { padX: number; padY: number }): NodeSize {
+/** `typed`: the text as typed in its editor, when it is being edited. `wrap`: the width to wrap the text at. */
+function measureBox(ea: ExcalidrawAutomate, text: El | null, pad: { padX: number; padY: number }, typed?: string, wrap?: number): NodeSize {
   let tw = MIN_TEXT_WIDTH;
   let th = 20;
+  let shown: string | undefined;
   if (text) {
     ea.style.fontFamily = text.fontFamily;
     ea.style.fontSize = text.fontSize;
-    const raw = text.originalText ?? text.text ?? "";
-    const m = ea.measureText(raw.length ? raw : " ");
+    const raw = typed ?? text.originalText ?? text.text ?? "";
+    if (wrap) shown = wrapText(ea, raw, wrap);
+    const m = ea.measureText((shown ?? raw) || " ");
     tw = Math.max(MIN_TEXT_WIDTH, Math.ceil(m.width));
     th = Math.ceil(m.height);
   }
-  return { w: tw + 2 * pad.padX, h: th + 2 * pad.padY, tw, th };
+  return { w: tw + 2 * pad.padX, h: th + 2 * pad.padY, tw, th, shown };
 }
 
 function textPosition(text: El, box: Box, s: NodeSize, pad: { padX: number; padY: number }): Vec {
@@ -707,17 +737,20 @@ function placeBox(tx: SceneTx, el: El, text: El | null, b: Box, s: NodeSize, pad
   if (geomChanged || Object.keys(patch).length) tx.patch(el.id, { x: b.x, y: b.y, width: b.w, height: b.h, ...patch });
   if (!text) return;
   const p = textPosition(text, b, s, pad);
-  const raw = text.originalText ?? text.text;
-  if (!near(text.x, p.x) || !near(text.y, p.y) || !near(text.width, s.tw) || !near(text.height, s.th) || text.text !== raw)
-    tx.patch(text.id, { x: p.x, y: p.y, width: s.tw, height: s.th, text: raw });
+  const shown = s.shown ?? text.originalText ?? text.text;
+  if (!near(text.x, p.x) || !near(text.y, p.y) || !near(text.width, s.tw) || !near(text.height, s.th) || text.text !== shown)
+    tx.patch(text.id, { x: p.x, y: p.y, width: s.tw, height: s.th, text: shown });
 }
 
 const sameData = (a: NodeData, b: NodeData) =>
   a.parent === b.parent && a.side === b.side && a.order === b.order &&
   near(a.lx, b.lx!) && near(a.ly, b.ly!) && near(a.ox ?? 0, b.ox!) && near(a.oy ?? 0, b.oy!);
 
-/** Sizes nodes to their text, positions the whole map and repairs connectors, all inside the transaction. */
-function layoutMap(tx: SceneTx, ea: ExcalidrawAutomate, rootId: string): MindMap | null {
+/**
+ * Sizes nodes to their text, positions the whole map and repairs connectors, all inside the transaction.
+ * `typing`: a topic text being edited, sized to what is typed and left to Excalidraw's editor to place.
+ */
+function layoutMap(tx: SceneTx, ea: ExcalidrawAutomate, rootId: string, typing?: { id: string; raw: string }): MindMap | null {
   let m = buildMap(tx.live(), rootId);
   if (!m) return null;
   // What the user did by dragging since the last layout, a step at a time on the map as the step before left it.
@@ -756,9 +789,10 @@ function layoutMap(tx: SceneTx, ea: ExcalidrawAutomate, rootId: string): MindMap
   }
 
   const sizes = new Map<string, NodeSize>();
-  for (const n of map.nodes.values()) sizes.set(n.id, measureBox(ea, n.text, padOf(n)));
+  const typed = (n: MMNode) => (typing && n.text?.id === typing.id ? typing.raw : undefined);
+  for (const n of map.nodes.values()) sizes.set(n.id, measureBox(ea, n.text, padOf(n), typed(n)));
   for (const b of map.boundaries.values()) sizes.set(b.id, measureBox(ea, b.titleText, TITLE_PADDING));
-  for (const c of map.callouts.values()) sizes.set(c.el.id, measureBox(ea, c.text, CALLOUT_PADDING));
+  for (const c of map.callouts.values()) sizes.set(c.el.id, measureBox(ea, c.text, CALLOUT_PADDING, undefined, CALLOUT_TEXT_WIDTH));
 
   // Auto-aligned, no topic keeps a manual move.
   const offsets = aligned ? new Map<string, Vec>() : updateOffsets(map.root, (id) => {
@@ -791,7 +825,8 @@ function layoutMap(tx: SceneTx, ea: ExcalidrawAutomate, rootId: string): MindMap
     const o = offsets.get(n.id) ?? { x: 0, y: 0 };
     const data: NodeData = { ...n.data, parent: n.parent?.id ?? null, lx: b.x, ly: b.y, ox: o.x, oy: o.y };
     if (n.depth === 1 && sided) data.side = n.side!; // a one-sided map keeps the sides for when it is two-sided again
-    placeBox(tx, n.el, n.text, b, s, padOf(n), sameData(n.data, data) ? {} : { customData: { ...n.el.customData, [KEY]: data } });
+    const text = typed(n) === undefined ? n.text : null;
+    placeBox(tx, n.el, text, b, s, padOf(n), sameData(n.data, data) ? {} : { customData: { ...n.el.customData, [KEY]: data } });
   }
 
   for (const [id, { frame, title }] of boundaries) {
@@ -933,17 +968,22 @@ function crossedTopics(map: MindMap): MMNode[] {
   });
 }
 
-/** Whether the user moved a topic, a boundary's frame or a callout since the map's last layout. */
+/** Whether the user moved a topic, a boundary's frame or a callout, or resized a callout, since the map's last layout. */
 const moved = (map: MindMap) =>
   [...map.nodes.values()].some((n) => { const s = shiftOf(n.el, n.data); return !!s && isMove(s); }) ||
   [...map.boundaries.values()].some(reshaped) ||
-  [...map.callouts].some(([id, c]) => !c.el.customData?.[HIDDEN_KEY] && misplaced(c.el, map.nodes.get(id)!.el));
+  [...map.callouts].some(([id, c]) => {
+    const n = map.nodes.get(id)!;
+    return !c.el.customData?.[HIDDEN_KEY] && (misplaced(c.el, n.el, n.side) || resized(c));
+  });
 
 /**
  * Once something is dropped, the maps of the selection are laid out when anything in them moved, so subtopics
  * follow their topic and what the drop means (side, boundary, summary, place among siblings) shows right away.
+ * A resized callout goes back to the size of its text: `fonts` (from calloutFonts when the press started) gives
+ * back the font size of the callouts Excalidraw scaled with their bubble and tail.
  */
-export function afterDrag(view: ExcalidrawView) {
+export function afterDrag(view: ExcalidrawView, fonts?: Map<string, number> | null) {
   const api = view.excalidrawAPI;
   if (!api) return;
   const els = api.getSceneElements();
@@ -957,8 +997,27 @@ export function afterDrag(view: ExcalidrawView) {
   }
   for (const r of roots) {
     const map = buildMap(els, r);
-    if (map && moved(map)) relayout(view, r);
+    if (!map) continue;
+    const scaled = [...map.callouts.values()].flatMap(({ text }) => {
+      const size = text && fonts?.get(text.id);
+      return text && size && !near(text.fontSize, size) ? [{ id: text.id, fontSize: size }] : [];
+    });
+    if (scaled.length) {
+      run(view, (tx, ea) => {
+        for (const { id, fontSize } of scaled) tx.patch(id, { fontSize });
+        layoutMap(tx, ea, r);
+      });
+    } else if (moved(map)) relayout(view, r);
   }
+}
+
+/** Font sizes of the callouts' texts by text id, to give them back when a resize scales them. */
+export function calloutFonts(view: ExcalidrawView): Map<string, number> {
+  const fonts = new Map<string, number>();
+  const els = view.excalidrawAPI?.getSceneElements() ?? [];
+  const callouts = new Set(els.filter((e) => calloutData(e)).map((e) => e.id));
+  for (const e of els) if (e.type === "text" && e.fontSize && e.containerId && callouts.has(e.containerId)) fonts.set(e.id, e.fontSize);
+  return fonts;
 }
 
 /** While topics are dragged, the box of the topic they become subtopics of if dropped now; null when none. */
@@ -2236,8 +2295,9 @@ export function followCallouts(view: ExcalidrawView) {
     if (!d || !topic || topic.isDeleted || el.customData?.[HIDDEN_KEY]) continue;
     const tid = boundTextId(el);
     if (sel[el.id] || (tid && sel[tid])) continue;
-    const bubble = calloutBox(boxOf(topic), { w: el.width, h: el.height });
-    if (misplaced(el, topic)) {
+    const side = sideAt(topic, byId);
+    const bubble = calloutBox(boxOf(topic), { w: el.width, h: el.height }, side);
+    if (misplaced(el, topic, side)) {
       tx.patch(el.id, { x: bubble.x, y: bubble.y });
       const text = tid ? byId.get(tid) : undefined;
       if (text) tx.patch(text.id, { x: text.x + bubble.x - el.x, y: text.y + bubble.y - el.y });

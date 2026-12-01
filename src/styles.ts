@@ -309,6 +309,7 @@ export const TITLE_PADDING = { padX: 12, padY: 4 };
 export const TITLE_FONT_SIZE = 16;
 export const CALLOUT_PADDING = { padX: 10, padY: 6 };
 export const CALLOUT_FONT_SIZE = 14;
+export const CALLOUT_TEXT_WIDTH = 220; // a callout's text wraps at this width
 export const BADGE_PADDING = { padX: 5, padY: 2 };
 export const BADGE_FONT_SIZE = 12;
 export const BADGE_GAP = 6; // folded topic to its badge
